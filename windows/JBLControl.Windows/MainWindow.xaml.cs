@@ -70,7 +70,11 @@ public sealed partial class MainWindow : Window
 
         speaker.PropertyChanged += OnSpeakerChanged;
         keepAwake.PropertyChanged += (_, _) => Refresh(settings: true);
-        Preferences.Shared.PropertyChanged += (_, _) => Refresh(settings: true);
+        Preferences.Shared.PropertyChanged += (_, _) =>
+        {
+            Detail.Render();
+            Refresh(settings: true);
+        };
         UpdateChecker.Shared.PropertyChanged += (_, _) => Refresh(settings: true);
 
         // Closing leaves the app in the tray, like closing a Mac app's window leaves it in the menu bar.
@@ -202,7 +206,7 @@ public sealed partial class MainWindow : Window
         listed = speakers.ToDictionary(s => s.Address);
 
         // Rebuild the items only when which speakers are listed, or their order, changes.
-        string order = $"{speaker.Status == SpeakerStatus.BluetoothOff}|" + string.Join(",", speakers.Select(s => s.Address));
+        string order = $"{L10n.IsPolish}|{speaker.Status == SpeakerStatus.BluetoothOff}|" + string.Join(",", speakers.Select(s => s.Address));
         if (order != listOrder)
         {
             listOrder = order;
@@ -215,7 +219,7 @@ public sealed partial class MainWindow : Window
                 bool off = speaker.Status == SpeakerStatus.BluetoothOff;
                 Nav.MenuItems.Add(new NavigationViewItem
                 {
-                    Content = off ? "Bluetooth is off" : "Looking for speakers…",
+                    Content = off ? L10n.T("Bluetooth is off", "Bluetooth jest wyłączony") : L10n.T("Looking for speakers…", "Szukanie głośników…"),
                     Icon = new FontIcon { Glyph = off ? "" : "" },
                     IsEnabled = false,
                     SelectsOnInvoked = false,
@@ -234,11 +238,11 @@ public sealed partial class MainWindow : Window
         {
             bool isActive = s.Address == speaker.ActiveAddress;
             string name = isActive && speaker.Name is { } full ? full : SpeakerNames.Label(s);
-            string state = !isActive ? "Nearby · click to connect"
+            string state = !isActive ? L10n.T("Nearby · click to connect", "W pobliżu · kliknij, aby połączyć")
                 : speaker.Status == SpeakerStatus.Connected
-                    ? "Connected" + (speaker.Battery is { } b ? $" · {b}%{(speaker.Charging ? ", charging" : "")}" : "")
-                    : "Connecting…";
-            string detail = $"{s.Model?.ShortName ?? "Unknown model"} · {state}";
+                    ? L10n.T("Connected", "Połączono") + (speaker.Battery is { } b ? $" · {L10n.BatteryDetail(b, speaker.Charging)}" : "")
+                    : L10n.T("Connecting…", "Łączenie…");
+            string detail = $"{s.Model?.ShortName ?? L10n.T("Unknown model", "Nieznany model")} · {state}";
             if (itemContent.TryGetValue(s.Address, out var shown) && shown == (name, detail, isActive)) continue;
             itemContent[s.Address] = (name, detail, isActive);
 
@@ -275,14 +279,14 @@ public sealed partial class MainWindow : Window
         bool connected = speaker.Status == SpeakerStatus.Connected;
         var model = speaker.Model;
         string key = connected
-            ? $"{speaker.Name}|{speaker.ProductId}|{speaker.ColorCode}|{speaker.Battery}|{speaker.Charging}|{speaker.Firmware}|{keepAwake.IsEnabled}|{keepAwake.State}"
+            ? $"{L10n.IsPolish}|{speaker.Name}|{speaker.ProductId}|{speaker.ColorCode}|{speaker.Battery}|{speaker.Charging}|{speaker.BassBoost}|{speaker.Firmware}|{keepAwake.IsEnabled}|{keepAwake.State}"
             : "";
         if (key == detailsBuiltFor) return;
         detailsBuiltFor = key;
         DetailsSection.Children.Clear();
         if (!connected) return;
 
-        DetailsSection.Children.Add(SettingsPages.Header("Details"));
+        DetailsSection.Children.Add(SettingsPages.Header(L10n.T("Details", "Szczegóły")));
         var facts = new StackPanel { Spacing = 10 };
         void Fact(string label, string? value)
         {
@@ -296,39 +300,41 @@ public sealed partial class MainWindow : Window
             row.Children.Add(v);
             facts.Children.Add(row);
         }
-        Fact("Name", speaker.Name);
-        Fact("Model", model?.Name ?? (speaker.ProductId is { } pid ? $"Unknown ({pid:X4})" : null));
-        Fact("Color", model is not null && speaker.ColorCode is { } c ? model.Color(c).Name : null);
-        Fact("Battery", speaker.Battery is { } b ? $"{b}%{(speaker.Charging ? ", charging" : "")}" : null);
+        Fact(L10n.T("Name", "Nazwa"), speaker.Name);
+        Fact(L10n.T("Model", "Model"), model?.Name ?? (speaker.ProductId is { } pid ? L10n.T($"Unknown ({pid:X4})", $"Nieznany ({pid:X4})") : null));
+        Fact(L10n.T("Color", "Kolor"), model is not null && speaker.ColorCode is { } c ? model.Color(c).Name : null);
+        Fact(L10n.T("Battery", "Bateria"), speaker.Battery is { } b ? L10n.BatteryDetail(b, speaker.Charging) : null);
+        Fact("Bass Boost", speaker.BassBoost is { } bb ? L10n.BassMode(bb.Label()) : null);
         Fact("Firmware", speaker.Firmware);
-        Fact("Product ID", speaker.ProductId is { } p ? p.ToString("X4") : null);
+        Fact(L10n.T("Product ID", "ID produktu"), speaker.ProductId is { } p ? p.ToString("X4") : null);
         // Only worth a line when there's a caveat.
-        Fact("Support", model?.Support switch
+        Fact(L10n.T("Support", "Obsługa"), model?.Support switch
         {
-            SupportLevel.Beta => "Beta: reading works; EQ changes untested",
-            SupportLevel.Experimental => "Experimental: please send a diagnostics report",
-            SupportLevel.Unsupported => "Unsupported over Bluetooth LE",
+            SupportLevel.Beta => L10n.T("Beta: reading works; EQ changes untested", "Beta: odczyt działa; zapis EQ nieprzetestowany"),
+            SupportLevel.Experimental => L10n.T("Experimental: please send a diagnostics report", "Eksperymentalny: prześlij raport diagnostyczny"),
+            SupportLevel.Unsupported => L10n.T("Unsupported over Bluetooth LE", "Nieobsługiwany przez Bluetooth LE"),
             _ => null,
         });
         DetailsSection.Children.Add(SettingsPages.Card(facts));
 
         string awakeDetail = keepAwake.State switch
         {
-            KeepAwakeState.Active => "Keeping the speaker awake.",
-            KeepAwakeState.WaitingForOutput => "Waiting: choose this speaker as your PC's sound output.",
-            _ => "Stops the speaker's auto power-off while it's this PC's sound output.",
+            KeepAwakeState.Active => L10n.T("Keeping the speaker awake.", "Zapobieganie uśpieniu głośnika aktywne."),
+            KeepAwakeState.WaitingForOutput => L10n.T("Waiting: choose this speaker as your PC's sound output.", "Oczekiwanie: wybierz ten głośnik jako wyjście dźwięku komputera."),
+            _ => L10n.T("Stops the speaker's auto power-off while it's this PC's sound output.",
+                        "Zapobiega automatycznemu wyłączaniu głośnika, gdy jest wyjściem dźwięku tego komputera."),
         };
-        DetailsSection.Children.Add(SettingsPages.Card(SettingsPages.Toggle("Keep speaker awake", awakeDetail, keepAwake.IsEnabled,
+        DetailsSection.Children.Add(SettingsPages.Card(SettingsPages.Toggle(L10n.T("Keep speaker awake", "Nie usypiaj głośnika"), awakeDetail, keepAwake.IsEnabled,
             on => keepAwake.IsEnabled = on)));
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 6, 0, 0) };
-        actions.Children.Add(SettingsPages.IconButton("", "Refresh", speaker.Refresh));
-        actions.Children.Add(SettingsPages.IconButton("", "Copy Diagnostics", async () =>
+        actions.Children.Add(SettingsPages.IconButton("", L10n.T("Refresh", "Odśwież"), speaker.Refresh));
+        actions.Children.Add(SettingsPages.IconButton("", L10n.T("Copy Diagnostics", "Kopiuj diagnostykę"), async () =>
         {
             await Diagnostics.CopyReportAsync(speaker);
             Notifier.DiagnosticsCopied();
         }));
-        actions.Children.Add(SettingsPages.IconButton("", "Report an Issue", () => AppInfo.Open(AppInfo.IssuesUrl)));
+        actions.Children.Add(SettingsPages.IconButton("", L10n.T("Report an Issue", "Zgłoś problem"), () => AppInfo.Open(AppInfo.IssuesUrl)));
         DetailsSection.Children.Add(actions);
     }
 }

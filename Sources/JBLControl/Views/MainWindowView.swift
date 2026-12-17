@@ -5,6 +5,7 @@ import SwiftUI
 /// The main window's content: nearby speakers, Settings and About in the sidebar; the selected page beside it.
 struct MainWindowView: View {
     @Environment(MainNavigation.self) private var navigation
+    @AppStorage(Pref.language) private var language = AppLanguage.english.rawValue
 
     var body: some View {
         NavigationSplitView {
@@ -17,6 +18,7 @@ struct MainWindowView: View {
             case .about: AboutPage()
             }
         }
+        .id(language)
         // Below this the sidebar and the speaker no longer fit side by side.
         .frame(minWidth: 760, minHeight: 520)
         .tint(Theme.accent)
@@ -43,12 +45,13 @@ private struct SidebarSpeaker: Identifiable {
 private struct Sidebar: View {
     @Environment(SpeakerManager.self) private var speaker
     @Environment(MainNavigation.self) private var navigation
+    @AppStorage(Pref.language) private var language = AppLanguage.english.rawValue
 
     var body: some View {
         List(selection: selection) {
-            Section("Speakers") {
+            Section(L10n.t("Speakers", "Głośniki")) {
                 if rows.isEmpty {
-                    Label(speaker.status == .bluetoothOff ? "Bluetooth is off" : "Looking for speakers…",
+                    Label(speaker.status == .bluetoothOff ? L10n.t("Bluetooth is off", "Bluetooth jest wyłączony") : L10n.t("Looking for speakers…", "Szukanie głośników…"),
                           systemImage: speaker.status == .bluetoothOff ? "bolt.horizontal.circle" : "dot.radiowaves.left.and.right")
                         .foregroundStyle(.secondary)
                         .selectionDisabled()
@@ -59,8 +62,8 @@ private struct Sidebar: View {
                 }
             }
             Section {
-                Label("Settings", systemImage: "gearshape").tag(SidebarItem.settings)
-                Label("About", systemImage: "info.circle").tag(SidebarItem.about)
+                Label(L10n.t("Settings", "Ustawienia"), systemImage: "gearshape").tag(SidebarItem.settings)
+                Label(L10n.t("About", "O programie"), systemImage: "info.circle").tag(SidebarItem.about)
             }
         }
         .animation(.smooth, value: rows.map(\.id))
@@ -100,6 +103,7 @@ private struct Sidebar: View {
 
 private struct SpeakerRow: View {
     @Environment(SpeakerManager.self) private var speaker
+    @AppStorage(Pref.language) private var language = AppLanguage.english.rawValue
     let row: SidebarSpeaker
     let isActive: Bool
 
@@ -110,7 +114,7 @@ private struct SpeakerRow: View {
                 Text(name)
                     .fontWeight(isActive ? .semibold : .regular)
                     .lineLimit(1)
-                Text("\(row.model?.shortName ?? "Unknown model") · \(state)")
+                Text("\(row.model?.shortName ?? L10n.t("Unknown model", "Nieznany model")) · \(state)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -120,7 +124,7 @@ private struct SpeakerRow: View {
                 .foregroundStyle(isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
         }
         .padding(.vertical, 3)
-        .help(isActive ? "\(name) — \(state)" : "Connect to \(name)")
+        .help(isActive ? "\(name) — \(state)" : L10n.t("Connect to \(name)", "Połącz z \(name)"))
         .accessibilityElement(children: .combine)
     }
 
@@ -129,10 +133,10 @@ private struct SpeakerRow: View {
     }
 
     private var state: String {
-        guard isActive else { return "Nearby" }
-        guard speaker.status == .connected else { return "Connecting…" }
-        guard let battery = speaker.battery else { return "Connected" }
-        return "Connected · \(battery)%\(speaker.isCharging ? ", charging" : "")"
+        guard isActive else { return L10n.t("Nearby", "W pobliżu") }
+        guard speaker.status == .connected else { return L10n.t("Connecting…", "Łączenie…") }
+        guard let battery = speaker.battery else { return L10n.t("Connected", "Połączono") }
+        return "\(L10n.t("Connected", "Połączono")) · \(L10n.batteryDetail(battery, charging: speaker.isCharging))"
     }
 }
 
@@ -176,12 +180,13 @@ private struct SpeakerPage: View {
 private struct DetailsSection: View {
     @Environment(SpeakerManager.self) private var speaker
     @Environment(KeepAwake.self) private var keepAwake
+    @AppStorage(Pref.language) private var language = AppLanguage.english.rawValue
     @State private var copied = false
 
     var body: some View {
         @Bindable var keepAwake = keepAwake
         VStack(alignment: .leading, spacing: 12) {
-            Text("Details")
+            Text(L10n.t("Details", "Szczegóły"))
                 .font(.headline)
 
             Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 8) {
@@ -201,13 +206,13 @@ private struct DetailsSection: View {
 
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Keep speaker awake")
+                    Text(L10n.t("Keep speaker awake", "Nie usypiaj głośnika"))
                     Text(awakeDetail)
                         .font(.caption)
                         .foregroundStyle(keepAwake.state == .waitingForOutput ? .orange : .secondary)
                 }
                 Spacer()
-                Toggle("Keep speaker awake", isOn: $keepAwake.isEnabled)
+                Toggle(L10n.t("Keep speaker awake", "Nie usypiaj głośnika"), isOn: $keepAwake.isEnabled)
                     .toggleStyle(.switch)
                     .labelsHidden()
             }
@@ -215,8 +220,8 @@ private struct DetailsSection: View {
             .adaptiveGlass(.regular, in: .rect(cornerRadius: 18))
 
             HStack(spacing: 8) {
-                Button("Refresh", systemImage: "arrow.clockwise") { speaker.refresh() }
-                Button(copied ? "Copied" : "Copy Diagnostics", systemImage: copied ? "checkmark" : "stethoscope") {
+                Button(L10n.t("Refresh", "Odśwież"), systemImage: "arrow.clockwise") { speaker.refresh() }
+                Button(copied ? L10n.t("Copied", "Skopiowano") : L10n.t("Copy Diagnostics", "Kopiuj diagnostykę"), systemImage: copied ? "checkmark" : "stethoscope") {
                     Task {
                         await Diagnostics.copyReport(speaker)
                         copied = true
@@ -224,7 +229,7 @@ private struct DetailsSection: View {
                         copied = false
                     }
                 }
-                Button("Report an Issue", systemImage: "exclamationmark.bubble") {
+                Button(L10n.t("Report an Issue", "Zgłoś problem"), systemImage: "exclamationmark.bubble") {
                     NSWorkspace.shared.open(AppInfo.issuesURL)
                 }
             }
@@ -237,18 +242,19 @@ private struct DetailsSection: View {
     private var facts: [(label: String, value: String)] {
         let model = speaker.model
         let rows: [(String, String?)] = [
-            ("Name", speaker.name),
-            ("Model", model?.name ?? speaker.productID.map { String(format: "Unknown (%04X)", $0) }),
-            ("Color", model.flatMap { m in speaker.colorCode.map { m.color($0).name } }),
-            ("Battery", speaker.battery.map { "\($0)%\(speaker.isCharging ? ", charging" : "")" }),
+            (L10n.t("Name", "Nazwa"), speaker.name),
+            (L10n.t("Model", "Model"), model?.name ?? speaker.productID.map { String(format: L10n.t("Unknown (%04X)", "Nieznany (%04X)"), $0) }),
+            (L10n.t("Color", "Kolor"), model.flatMap { m in speaker.colorCode.map { m.color($0).name } }),
+            (L10n.t("Battery", "Bateria"), speaker.battery.map { L10n.batteryDetail($0, charging: speaker.isCharging) }),
+            ("Bass Boost", speaker.bassBoost.map { L10n.bassMode($0.name) }),
             ("Firmware", speaker.firmware),
-            ("Product ID", speaker.productID.map { String(format: "%04X", $0) }),
+            (L10n.t("Product ID", "ID produktu"), speaker.productID.map { String(format: "%04X", $0) }),
             // Only worth a line when there's a caveat.
-            ("Support", {
+            (L10n.t("Support", "Obsługa"), {
                 switch model?.support {
-                case .beta: "Beta: reading works; EQ changes untested"
-                case .experimental: "Experimental: please send a diagnostics report"
-                case .unsupported: "Unsupported over Bluetooth LE"
+                case .beta: L10n.t("Beta: reading works; EQ changes untested", "Beta: odczyt działa; zapis EQ nieprzetestowany")
+                case .experimental: L10n.t("Experimental: please send a diagnostics report", "Eksperymentalny: prześlij raport diagnostyczny")
+                case .unsupported: L10n.t("Unsupported over Bluetooth LE", "Nieobsługiwany przez Bluetooth LE")
                 default: nil
                 }
             }()),
@@ -258,9 +264,11 @@ private struct DetailsSection: View {
 
     private var awakeDetail: String {
         switch keepAwake.state {
-        case .active: "Keeping the speaker awake."
-        case .waitingForOutput: "Waiting: choose this speaker as your Mac's sound output (Control Center → Sound)."
-        case .off: "Stops the speaker's auto power-off while it's your Mac's sound output."
+        case .active: L10n.t("Keeping the speaker awake.", "Zapobieganie uśpieniu głośnika aktywne.")
+        case .waitingForOutput: L10n.t("Waiting: choose this speaker as your Mac's sound output (Control Center → Sound).",
+                                       "Oczekiwanie: wybierz ten głośnik jako wyjście dźwięku Maca (Centrum sterowania → Dźwięk).")
+        case .off: L10n.t("Stops the speaker's auto power-off while it's your Mac's sound output.",
+                          "Zapobiega automatycznemu wyłączaniu głośnika, gdy jest wyjściem dźwięku Maca.")
         }
     }
 }
@@ -269,18 +277,20 @@ private struct DetailsSection: View {
 
 /// The Settings window's sections, on one page.
 private struct SettingsPage: View {
+    @AppStorage(Pref.language) private var language = AppLanguage.english.rawValue
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4) {
-                section("General") { GeneralSettings() }
-                section("Speaker") { SpeakerSettings() }
-                section("Updates") { UpdateSettings() }
+                section(L10n.t("Speaker", "Głośnik")) { SpeakerSettings() }
+                section(L10n.t("General", "Ogólne")) { GeneralSettings() }
+                section(L10n.t("Updates", "Aktualizacje")) { UpdateSettings() }
             }
             .frame(maxWidth: 620, alignment: .leading)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .navigationTitle("Settings")
+        .navigationTitle(L10n.t("Settings", "Ustawienia"))
     }
 
     private func section<V: View>(_ title: String, @ViewBuilder _ content: () -> V) -> some View {
@@ -297,6 +307,8 @@ private struct SettingsPage: View {
 }
 
 private struct AboutPage: View {
+    @AppStorage(Pref.language) private var language = AppLanguage.english.rawValue
+
     var body: some View {
         ScrollView {
             AboutSettings()
@@ -304,6 +316,6 @@ private struct AboutPage: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 24)
         }
-        .navigationTitle("About")
+        .navigationTitle(L10n.t("About", "O programie"))
     }
 }

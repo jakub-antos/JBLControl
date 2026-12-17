@@ -20,10 +20,11 @@ enum SnapshotMode {
                 speaker.select(preset)
                 try? await Task.sleep(for: .seconds(1.5))
             }
+            let volume = SpeakerVolume()
             let host: NSView = args.contains("--window")
-                ? NSHostingView(rootView: MainWindowView().environment(speaker).environment(keepAwake)
+                ? NSHostingView(rootView: MainWindowView().environment(speaker).environment(keepAwake).environment(volume)
                     .environment(navigation(value(after: "--window", in: args))).frame(width: 1000, height: 720))
-                : NSHostingView(rootView: PanelView().environment(speaker).environment(keepAwake))
+                : NSHostingView(rootView: PanelView().environment(speaker).environment(keepAwake).environment(volume))
             if let wait = value(after: "--wait", in: args).flatMap(Double.init) {
                 speaker.panelOpened()
                 try? await Task.sleep(for: .seconds(wait))

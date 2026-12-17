@@ -4,6 +4,7 @@ import SwiftUI
 
 struct HeaderView: View {
     @Environment(SpeakerManager.self) private var speaker
+    @AppStorage(Pref.language) private var language = AppLanguage.english.rawValue
     var artworkSize: CGFloat = 104
 
     var body: some View {
@@ -40,12 +41,13 @@ struct HeaderView: View {
     }
 
     private var title: String {
-        speaker.name ?? speaker.model?.name ?? "JBL Speaker"
+        speaker.name ?? speaker.model?.name ?? L10n.t("JBL Speaker", "Głośnik JBL")
     }
 
     private var subtitle: String {
         guard let model = speaker.model else {
-            return speaker.productID.map { String(format: "Unknown model %04X", $0) } ?? "Looking for speakers…"
+            return speaker.productID.map { String(format: L10n.t("Unknown model %04X", "Nieznany model %04X"), $0) }
+                ?? L10n.t("Looking for speakers…", "Szukanie głośników…")
         }
         guard let code = speaker.colorCode else { return model.shortName }
         return "\(model.shortName) · \(model.color(code).name)"
@@ -86,22 +88,23 @@ struct SupportBadge: View {
 
 struct StatusPill: View {
     @Environment(SpeakerManager.self) private var speaker
+    @AppStorage(Pref.language) private var language = AppLanguage.english.rawValue
 
     var body: some View {
         HStack(spacing: 5) {
             switch speaker.status {
             case .connected:
                 Circle().fill(.green).frame(width: 7, height: 7)
-                Text("Connected")
+                Text(L10n.t("Connected", "Połączono"))
             case .connecting, .searching:
                 ProgressView().controlSize(.mini)
-                Text(speaker.status == .searching ? "Searching…" : "Connecting…")
+                Text(speaker.status == .searching ? L10n.t("Searching…", "Szukanie…") : L10n.t("Connecting…", "Łączenie…"))
             case .bluetoothOff:
                 Image(systemName: "bolt.horizontal.circle")
-                Text("Bluetooth off")
+                Text(L10n.t("Bluetooth off", "Bluetooth wył."))
             case .unauthorized:
                 Image(systemName: "lock.fill")
-                Button("Allow Bluetooth") {
+                Button(L10n.t("Allow Bluetooth", "Zezwól na Bluetooth")) {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")!)
                 }
                 .buttonStyle(.plain)
@@ -114,10 +117,11 @@ struct StatusPill: View {
     }
 }
 
-/// Battery (percentage inside the glyph, like macOS) and, while Keep Awake is on, a cup that
+/// Battery (small monochrome battery icon + percentage) and, while Keep Awake is on, a cup that
 /// turns it off when clicked. Hidden when there's nothing to show.
 struct BatteryPill: View {
     @Environment(KeepAwake.self) private var keepAwake
+    @AppStorage(Pref.language) private var language = AppLanguage.english.rawValue
     let level: Int?
     let charging: Bool
 
@@ -125,7 +129,7 @@ struct BatteryPill: View {
         if level != nil || keepAwake.state != .off {
             HStack(spacing: 6) {
                 if let level {
-                    BatteryGlyph(level: level, charging: charging)
+                    BatteryBadge(level: level, charging: charging)
                 }
                 if keepAwake.state != .off {
                     let active = keepAwake.state == .active
@@ -140,58 +144,55 @@ struct BatteryPill: View {
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
                     .help(active
-                          ? "Keeping the speaker awake. Click to turn off."
-                          : "Keep Awake is on, but this speaker isn't your Mac's sound output, so it can't be kept "
-                            + "awake. Choose it in Control Center → Sound. Click to turn off.")
+                          ? L10n.t("Keeping the speaker awake. Click to turn off.",
+                                   "Zapobieganie uśpieniu włączone. Kliknij, aby wyłączyć.")
+                          : L10n.t("Keep Awake is on, but this speaker isn't your Mac's sound output, so it can't be kept "
+                                   + "awake. Choose it in Control Center → Sound. Click to turn off.",
+                                   "Tryb nie usypiaj jest włączony, ale ten głośnik nie jest wyjściem dźwięku Maca. "
+                                   + "Wybierz go w Centrum sterowania → Dźwięk. Kliknij, aby wyłączyć."))
                     .transition(.scale.combined(with: .opacity))
                 }
             }
+            .font(.caption.weight(.medium))
             .padding(.horizontal, 9)
-            .padding(.vertical, 3)
+            .padding(.vertical, 5)
             .adaptiveGlass(.regular, in: .capsule)
-            .help(level.map { charging ? "Battery \($0)%, charging" : "Battery \($0)%" } ?? "")
+            .help(level.map { L10n.batteryLabel($0, charging: charging) } ?? "")
         }
     }
 }
 
-/// A battery with the percentage printed inside, filled to the level: green with a bolt while
-/// charging, red when low (like the macOS battery icon).
-struct BatteryGlyph: View {
+/// Compact monochrome battery icon followed by the percentage.
+struct BatteryBadge: View {
+    @AppStorage(Pref.language) private var language = AppLanguage.english.rawValue
     let level: Int
     let charging: Bool
 
-    private var fill: Color {
-        if charging { return .green }
-        return level <= Notifier.lowBatteryThreshold ? .red : .primary.opacity(0.22)
+    private var symbol: String {
+        if charging { return "battery.100.bolt" }
+        switch level {
+        case 88...: return "battery.100"
+        case 63...: return "battery.75"
+        case 38...: return "battery.50"
+        case 13...: return "battery.25"
+        default: return "battery.0"
+        }
+    }
+
+    private var iconColor: Color {
+        !charging && level <= Notifier.lowBatteryThreshold ? .red : .primary
     }
 
     var body: some View {
-        HStack(spacing: 1) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 4)
-                    .strokeBorder(.primary.opacity(0.4), lineWidth: 1)
-                GeometryReader { geo in
-                    RoundedRectangle(cornerRadius: 2.5)
-                        .fill(fill)
-                        .frame(width: max(2, geo.size.width * CGFloat(min(max(level, 0), 100)) / 100))
-                }
-                .padding(1.5)
-                HStack(spacing: 1) {
-                    if charging {
-                        Image(systemName: "bolt.fill").font(.system(size: 9, weight: .black))
-                    }
-                    Text("\(level)")
-                        .font(.system(size: level >= 100 ? 11 : 12.5, weight: .bold))
-                        .monospacedDigit()
-                }
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(iconColor)
+            Text("\(level)%")
+                .monospacedDigit()
                 .foregroundStyle(.primary)
-            }
-            .frame(width: 40, height: 19)
-            RoundedRectangle(cornerRadius: 1)
-                .fill(.primary.opacity(0.4))
-                .frame(width: 2, height: 6)
         }
         .accessibilityElement()
-        .accessibilityLabel(charging ? "Battery \(level)%, charging" : "Battery \(level)%")
+        .accessibilityLabel(L10n.batteryLabel(level, charging: charging))
     }
 }

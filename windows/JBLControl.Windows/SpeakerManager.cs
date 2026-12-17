@@ -97,7 +97,7 @@ public sealed class SpeakerManager : ObservableObject, IAsyncDisposable
                 Reconnect();
                 return;
             }
-            Enqueue(new List<byte[]> { Frame.RequestInfo.Encoded });
+            Enqueue(InfoRequests());
             RequestEqIfUnknown();
         });
         pruneTimer = ui.CreateTimer();
@@ -135,6 +135,12 @@ public sealed class SpeakerManager : ObservableObject, IAsyncDisposable
     private string? firmware;
     public string? Firmware { get => firmware; private set => SetProperty(ref firmware, value); }
 
+    private BassBoostMode? bassBoost;
+    public BassBoostMode? BassBoost { get => bassBoost; private set => SetProperty(ref bassBoost, value); }
+
+    private bool? bassBoostLight;
+    public bool? BassBoostLight { get => bassBoostLight; private set => SetProperty(ref bassBoostLight, value); }
+
     private EQSnapshot? eq;
     public EQSnapshot? Eq { get => eq; private set => SetProperty(ref eq, value); }
 
@@ -145,6 +151,7 @@ public sealed class SpeakerManager : ObservableObject, IAsyncDisposable
     public IReadOnlyList<DiscoveredSpeaker> Discovered => discovered;
     public IReadOnlyList<TrafficEntry> Traffic => traffic;
     public List<string> GattSummary { get; } = new();
+    public Dictionary<ushort, byte[]> P4Features { get; } = new();
 
     public bool AllowExperimentalWrites
     {
@@ -219,12 +226,42 @@ public sealed class SpeakerManager : ObservableObject, IAsyncDisposable
         if (!browsing && Status == SpeakerStatus.Connected) StopScan();
     }
 
+    private List<byte[]> InfoRequests()
+    {
+        if (Model?.Family.UsesProtocol4() != true) return new List<byte[]> { Frame.RequestInfo.Encoded };
+        var packets = P4Info.ReadRequest.Packets;
+        if (Model.HasBassBoost)
+        {
+            packets.AddRange(P4BassBoost.ReadRequest.Packets);
+            packets.AddRange(P4BassBoostLight.ReadRequest.Packets);
+        }
+        return packets;
+    }
+
     public void Refresh()
     {
         if (Status != SpeakerStatus.Connected) return;
-        var requests = new List<byte[]> { Frame.RequestInfo.Encoded };
+        var requests = InfoRequests();
         if (Codec is { } codec) requests.AddRange(codec.ReadRequests());
         Enqueue(requests);
+    }
+
+    public void SetBassBoost(BassBoostMode mode)
+    {
+        if (!CanWrite || Model?.HasBassBoost != true) return;
+        BassBoost = mode;
+        var packets = P4BassBoost.SetRequest(mode).Packets;
+        packets.AddRange(P4BassBoost.ReadRequest.Packets);
+        Enqueue(packets);
+    }
+
+    public void SetBassBoostLight(bool enabled)
+    {
+        if (Status != SpeakerStatus.Connected || !CanWrite || Model?.HasBassBoost != true) return;
+        BassBoostLight = enabled;
+        var packets = P4BassBoostLight.SetRequest(enabled).Packets;
+        packets.AddRange(P4BassBoostLight.ReadRequest.Packets);
+        Enqueue(packets);
     }
 
     public void Select(EQPreset preset)
@@ -435,21 +472,39 @@ public sealed class SpeakerManager : ObservableObject, IAsyncDisposable
         if (manufacturer is not null) summary["manufacturerData"] = Hex(manufacturer);
 
         bool hasJblServiceData = false;
+        var serviceDataMap = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         foreach (var section in ad.GetSectionsByType(0x16)) // Service Data - 16-bit UUID
         {
             var data = section.Data.ToArray();
             if (data.Length < 2) continue;
             string uuid16 = $"{data[1]:X2}{data[0]:X2}"; // little-endian on the wire
-            summary[$"serviceData.{uuid16}"] = Hex(data[2..]);
+            var payload = data[2..];
+            summary[$"serviceData.{uuid16}"] = Hex(payload);
+            serviceDataMap[uuid16] = payload;
             if (Jbl.AdvertisedServiceIds.Contains(uuid16)) hasJblServiceData = true;
         }
+
+        var serviceUuids = ad.ServiceUuids.Select(u => u.ToString()).ToList();
+        if (serviceUuids.Count > 0) summary["services"] = string.Join(",", serviceUuids);
+        pid ??= Jbl.ProductIdFromServiceData(serviceDataMap) ?? Jbl.ProductIdFromServiceUuids(serviceUuids);
+
+        bool hasHarmanMfg = ad.ManufacturerData.Any(m =>
+        {
+            var bytes = new byte[2 + m.Data.Length];
+            bytes[0] = (byte)(m.CompanyId & 0xFF);
+            bytes[1] = (byte)(m.CompanyId >> 8);
+            return Jbl.IsHarmanManufacturerData(bytes);
+        });
+        bool hasHarmanUuid = serviceUuids.Any(Jbl.IsHarmanServiceUuid);
 
         string advertisedName = ad.LocalName ?? "";
         ulong address = args.BluetoothAddress;
         int rssi = args.RawSignalStrengthInDBm;
         summary["name"] = advertisedName;
         summary["rssi"] = rssi.ToString();
-        bool isJbl = pid is not null || hasJblServiceData || advertisedName.Contains("JBL", StringComparison.OrdinalIgnoreCase);
+        bool isJbl = pid is not null || hasJblServiceData || hasHarmanMfg || hasHarmanUuid
+            || advertisedName.Contains("JBL", StringComparison.OrdinalIgnoreCase)
+            || advertisedName.Contains("Harman", StringComparison.OrdinalIgnoreCase);
         Post(() => HandleSighting(sender, address, advertisedName, pid, rssi, summary, isJbl));
     }
 
@@ -635,12 +690,27 @@ public sealed class SpeakerManager : ObservableObject, IAsyncDisposable
             Debug.WriteLine("[ble] control channel ready");
             if (!browsing) StopScan();
             var advertised = discovered.FirstOrDefault(s => s.Address == address);
-            Remember(advertised?.Name, advertised?.ProductId ?? ProductId, address);
+            if (Name is null) Name = advertised?.Name is { Length: > 0 } advName ? advName : dev.Name;
+            if (ProductId is null)
+            {
+                if (advertised?.ProductId is { } advPid)
+                    SetProductId(advPid);
+                else if (prefs.SavedSpeakerProductId is { } savedPid && prefs.SavedSpeakerName is { } savedName
+                    && SpeakerIdentity.Matches(Name ?? "", null, savedName, null))
+                    SetProductId(savedPid);
+                else if (Name is { Length: > 0 } n)
+                {
+                    var matches = Catalog.All.Where(m => string.Equals(m.Name, n, StringComparison.OrdinalIgnoreCase)).ToList();
+                    if (matches.Count == 1) SetProductId(matches[0].ProductId);
+                }
+            }
+            Remember(advertised?.Name ?? dev.Name, advertised?.ProductId ?? ProductId, address);
             GattSummary.Clear();
             decoder = new MessageDecoder();
             lastReceived = DateTimeOffset.Now;
             Status = SpeakerStatus.Connected;
-            var requests = new List<byte[]> { Frame.RequestInfo.Encoded, Frame.RequestVersion.Encoded };
+            var requests = InfoRequests();
+            requests.Add(Frame.RequestVersion.Encoded);
             if (Codec is { } codec) requests.AddRange(codec.ReadRequests());
             Enqueue(requests);
             pollTimer.Start();
@@ -753,7 +823,10 @@ public sealed class SpeakerManager : ObservableObject, IAsyncDisposable
         Battery = null;
         Charging = false;
         Firmware = null;
+        BassBoost = null;
+        BassBoostLight = null;
         Eq = null;
+        P4Features.Clear();
     }
 
     private void SetProductId(ushort pid)
@@ -764,6 +837,12 @@ public sealed class SpeakerManager : ObservableObject, IAsyncDisposable
         {
             customGains = new float[model.CustomBands.Count];
             OnPropertyChanged(nameof(CustomGains));
+        }
+        if (Status == SpeakerStatus.Connected && Model?.HasBassBoost == true && (BassBoost is null || BassBoostLight is null))
+        {
+            var reqs = P4BassBoost.ReadRequest.Packets;
+            reqs.AddRange(P4BassBoostLight.ReadRequest.Packets);
+            Enqueue(reqs);
         }
     }
 
@@ -885,6 +964,14 @@ public sealed class SpeakerManager : ObservableObject, IAsyncDisposable
 
     private void Handle(Incoming message)
     {
+        if (message is Incoming.P4 { Value: var p4 })
+        {
+            foreach (var (feature, value) in p4.Features)
+                if (feature != 0x0000) P4Features[feature] = value;
+            foreach (var token in P4Info.Parse(p4)) ApplyInfoToken(token);
+            if (P4BassBoost.Parse(p4) is { } mode) BassBoost = mode;
+            if (P4BassBoostLight.Parse(p4) is { } light) BassBoostLight = light;
+        }
         if (Codec is { } codec && codec.Parse(message) is { } snapshot)
         {
             bool superseded = eqNext is not null;
@@ -905,14 +992,7 @@ public sealed class SpeakerManager : ObservableObject, IAsyncDisposable
         switch ((Command)frame.CommandByte)
         {
             case Command.Info:
-                switch (InfoToken.Parse(frame.Payload))
-                {
-                    case InfoToken.Name n: Name = n.Value; break;
-                    case InfoToken.ProductId p: SetProductId(p.Value); break;
-                    case InfoToken.Color c: ColorCode = c.Value; break;
-                    case InfoToken.Battery b: BatteryChanged(b.Level, b.Charging); break;
-                    case InfoToken.Firmware f: Firmware = f.Value; break;
-                }
+                if (InfoToken.Parse(frame.Payload) is { } token) ApplyInfoToken(token);
                 break;
             case Command.Version:
                 Firmware = FirmwareVersion.Format(frame.Payload);
@@ -925,6 +1005,18 @@ public sealed class SpeakerManager : ObservableObject, IAsyncDisposable
                 Debug.WriteLine($"[ble] speaker rejected command 0x{rejected:X2}");
                 if (rejected == (byte)Command.SetAdvancedEq || rejected == 0x6E) EqWriteFinished();
                 break;
+        }
+    }
+
+    private void ApplyInfoToken(InfoToken token)
+    {
+        switch (token)
+        {
+            case InfoToken.Name n: Name = n.Value; break;
+            case InfoToken.ProductId p: SetProductId(p.Value); break;
+            case InfoToken.Color c: ColorCode = c.Value; break;
+            case InfoToken.Battery b: BatteryChanged(b.Level, b.Charging); break;
+            case InfoToken.Firmware f: Firmware = f.Value; break;
         }
     }
 
@@ -947,6 +1039,29 @@ public sealed class SpeakerManager : ObservableObject, IAsyncDisposable
             Frame.RequestInfo.Encoded, Frame.RequestVersion.Encoded, new Frame(0x61).Encoded,
             new Frame(0x6C, new byte[] { 0x00 }).Encoded, Frame.RequestEq.Encoded,
         };
+        requests.AddRange(P4Info.ReadRequest.Packets);
+        if (Model?.Family.UsesProtocol4() == true)
+        {
+            ushort[] pages =
+            {
+                0x0000, 0x0040, 0x0080, 0x00C0,
+                0x0100, 0x0200, 0x0300, 0x0400, 0x0500, 0x0600, 0x0700, 0x0800, 0x0900, 0x0A00,
+                0x0B00, 0x0B40, 0x0B80, 0x0BC0,
+                0x0C00, 0x0C40, 0x0C80, 0x0CC0,
+                0x0D00, 0x0D40, 0x0D80, 0x0DC0,
+                0x0E00, 0x0E40, 0x0E80, 0x0EC0,
+                0x0F00, 0x1000, 0x1100, 0x1200,
+                0x2000, 0x2040, 0x2080, 0x20C0,
+                0x2100, 0x2200, 0x2300, 0x2400, 0x2500, 0x2600, 0x2700, 0x2800, 0x2900, 0x2A00, 0x2B00,
+                0x2C00, 0x2C40, 0x2C80, 0x2CC0,
+                0x2D00, 0x2E00, 0x2F00,
+                0x3000, 0x4000, 0x5000, 0x6000, 0x7000, 0x8000, 0x9000, 0xA000, 0xB000, 0xC000, 0xD000, 0xE000, 0xF000,
+            };
+            foreach (var p in pages)
+            {
+                requests.AddRange(P4Message.Get(Enumerable.Range(p, 0x40).Select(i => (ushort)i)).Packets);
+            }
+        }
         requests.AddRange(P4Message.Set(new[] { (P4EQ.Query, new byte[] { 0xFF }) }).Packets);
         Enqueue(requests);
         await Task.Delay(TimeSpan.FromSeconds(3));

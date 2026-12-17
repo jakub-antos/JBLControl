@@ -8,16 +8,73 @@ public enum JBL {
     public static let notifyUUID = "65786365-6C70-6F69-6E74-2E636F6D0001"
     /// App → speaker commands.
     public static let writeUUID = "65786365-6C70-6F69-6E74-2E636F6D0002"
-    /// Bluetooth SIG company identifier used in JBL manufacturer advertising data.
+    /// Bluetooth SIG company identifiers used in JBL/Harman manufacturer advertising data.
     public static let harmanCompanyID: UInt16 = 0x0057
+    public static let harmanCompanyIDs: Set<UInt16> = [0x0057, 0x0ECB]
     /// Advertised service-data keys that identify JBL Portable speakers.
-    public static let advertisedServiceIDs: Set<String> = ["FDDF", "FC69", "DFFD"]
+    public static let advertisedServiceIDs: Set<String> = ["FDDF", "FC69", "DFFD", "0ECB"]
 
-    /// Product ID from manufacturer data: `57 00 | PID little-endian | …`.
+    /// Normalizes a 16-bit or Bluetooth Base 128-bit UUID string to 4 uppercase hex digits when applicable.
+    public static func shortServiceID(_ uuid: String) -> String? {
+        let compact = uuid.uppercased().replacingOccurrences(of: "-", with: "")
+        if compact.count == 4 { return compact }
+        if compact.count == 32, compact.hasPrefix("0000"), compact.hasSuffix("00001000800000805F9B34FB") {
+            let start = compact.index(compact.startIndex, offsetBy: 4)
+            let end = compact.index(start, offsetBy: 4)
+            return String(compact[start..<end])
+        }
+        return nil
+    }
+
+    public static func isHarmanManufacturerData(_ data: Data) -> Bool {
+        let b = [UInt8](data)
+        guard b.count >= 2 else { return false }
+        let company = UInt16(b[0]) | UInt16(b[1]) << 8
+        return harmanCompanyIDs.contains(company)
+    }
+
+    public static func isHarmanServiceUUID(_ uuid: String) -> Bool {
+        let compact = uuid.lowercased().replacingOccurrences(of: "-", with: "")
+        if compact.hasPrefix("657863656c706f696e74") { return true }
+        if let short = shortServiceID(uuid), advertisedServiceIDs.contains(short) { return true }
+        return false
+    }
+
+    /// Product ID from manufacturer data: `57 00 | PID little-endian | …` (or `CB 0E`, or offset +2 for TWS).
     public static func productID(fromManufacturerData data: Data) -> UInt16? {
         let b = [UInt8](data)
-        guard b.count >= 4, UInt16(b[0]) | UInt16(b[1]) << 8 == harmanCompanyID else { return nil }
-        return UInt16(b[2]) | UInt16(b[3]) << 8
+        guard b.count >= 4, isHarmanManufacturerData(data) else { return nil }
+        let primary = UInt16(b[2]) | UInt16(b[3]) << 8
+        if Catalog.model(primary) != nil || b.count < 6 { return primary }
+        let tws = UInt16(b[4]) | UInt16(b[5]) << 8
+        return Catalog.model(tws) != nil ? tws : primary
+    }
+
+    /// Product ID from advertised service data (`FDDF`, `FC69`, `0ECB` at offset 0; `DFFD` at offset 1).
+    public static func productID(fromServiceData serviceData: [String: Data]) -> UInt16? {
+        for (uuid, data) in serviceData {
+            guard let short = shortServiceID(uuid), advertisedServiceIDs.contains(short) else { continue }
+            let offset = short == "DFFD" ? 1 : 0
+            let b = [UInt8](data)
+            guard b.count >= offset + 2 else { continue }
+            let pid = UInt16(b[offset]) | UInt16(b[offset + 1]) << 8
+            if Catalog.model(pid) != nil { return pid }
+        }
+        return nil
+    }
+
+    /// Product ID encoded in derived vendor service UUIDs (`65786365-6C70-6F69-6E74-2E04FF<PID_LE><MID>`).
+    public static func productID(fromServiceUUIDs uuids: [String]) -> UInt16? {
+        for uuid in uuids {
+            let compact = uuid.lowercased().replacingOccurrences(of: "-", with: "")
+            guard compact.count == 32, compact.hasPrefix("657863656c706f696e742e04ff") else { continue }
+            let start = compact.index(compact.startIndex, offsetBy: 26)
+            let end = compact.index(start, offsetBy: 4)
+            guard let raw = UInt16(compact[start..<end], radix: 16) else { continue }
+            let pid = raw.byteSwapped
+            if Catalog.model(pid) != nil { return pid }
+        }
+        return nil
     }
 }
 

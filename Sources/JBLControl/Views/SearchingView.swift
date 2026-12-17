@@ -6,6 +6,7 @@ import SwiftUI
 /// JBL speakers nearby to pick. No details from a previous speaker — a different one may connect.
 struct SearchingView: View {
     @Environment(SpeakerManager.self) private var speaker
+    @AppStorage(Pref.language) private var language = AppLanguage.english.rawValue
     /// Chips for the speakers nearby; the main window lists them in its sidebar instead.
     var showsNearby = true
 
@@ -36,7 +37,7 @@ struct SearchingView: View {
 
             if showsNearby, isLooking, !speaker.switchable.isEmpty {
                 VStack(spacing: 6) {
-                    Text("Nearby")
+                    Text(L10n.t("Nearby", "W pobliżu"))
                         .font(.caption2.weight(.semibold))
                         .textCase(.uppercase)
                         .foregroundStyle(.secondary)
@@ -63,31 +64,36 @@ struct SearchingView: View {
 
     private var title: String {
         switch speaker.status {
-        case .bluetoothOff: "Bluetooth is off"
-        case .unauthorized: "Bluetooth access needed"
+        case .bluetoothOff: L10n.t("Bluetooth is off", "Bluetooth jest wyłączony")
+        case .unauthorized: L10n.t("Bluetooth access needed", "Wymagany dostęp do Bluetooth")
         // Without a recent sighting (it was pruned), the speaker is probably off: keep looking.
-        case .connecting: speaker.connectingName.map { "Connecting to \($0)…" } ?? "Looking for JBL speakers…"
-        default: "Looking for JBL speakers…"
+        case .connecting: speaker.connectingName.map { L10n.t("Connecting to \($0)…", "Łączenie z \($0)…") }
+            ?? L10n.t("Looking for JBL speakers…", "Szukanie głośników JBL…")
+        default: L10n.t("Looking for JBL speakers…", "Szukanie głośników JBL…")
         }
     }
 
     private var detail: String {
         switch speaker.status {
         case .bluetoothOff:
-            "Turn Bluetooth on to connect to your speaker."
+            L10n.t("Turn Bluetooth on to connect to your speaker.", "Włącz Bluetooth, aby połączyć się z głośnikiem.")
         case .unauthorized:
-            "Allow JBLControl to use Bluetooth in System Settings."
+            L10n.t("Allow JBLControl to use Bluetooth in System Settings.",
+                   "Zezwól JBLControl na korzystanie z Bluetooth w Ustawieniach systemowych.")
         default:
-            "Turn your speaker on nearby. If JBL Portable is open on your phone, close it — the speaker takes one control connection at a time."
+            L10n.t("Turn your speaker on nearby. If JBL Portable is open on your phone, close it — the speaker takes one control connection at a time.",
+                   "Włącz głośnik w pobliżu. Jeśli aplikacja JBL Portable jest otwarta na telefonie, zamknij ją — głośnik obsługuje jedno połączenie sterujące naraz.")
         }
     }
 
     private var action: (title: String, url: URL)? {
         switch speaker.status {
         case .bluetoothOff:
-            ("Open Bluetooth Settings", URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!)
+            (L10n.t("Open Bluetooth Settings", "Otwórz ustawienia Bluetooth"),
+             URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!)
         case .unauthorized:
-            ("Open Privacy Settings", URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")!)
+            (L10n.t("Open Privacy Settings", "Otwórz ustawienia prywatności"),
+             URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")!)
         default:
             nil
         }

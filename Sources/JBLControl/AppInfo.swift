@@ -3,7 +3,8 @@ import SwiftUI
 
 enum AppInfo {
     static let name = "JBLControl"
-    static let tagline = "JBL speaker control, right in your menu bar."
+    static let fork = "fork by jakub-antos"
+    static var tagline: String { L10n.t("JBL speaker control, right in your menu bar.", "Sterowanie głośnikiem JBL prosto z paska menu.") }
     static let repositoryURL = URL(string: "https://github.com/ffrafat/JBLControl")!
     static let issuesURL = URL(string: "https://github.com/ffrafat/JBLControl/issues/new?template=device-report.yml")!
 
@@ -13,6 +14,15 @@ enum AppInfo {
 
     static var build: String {
         Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
+    }
+
+    static var displayVersion: String { "\(version) (\(fork))" }
+
+    @MainActor
+    static var iconImage: NSImage {
+        NSImage(named: "AppIcon")
+            ?? Bundle.main.image(forResource: "AppIcon")
+            ?? NSApp.applicationIconImage
     }
 
     @MainActor
@@ -37,9 +47,10 @@ enum AppInfo {
         // A menu bar app has no frontmost window; bring the panel forward.
         NSApp.activate()
         NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationIcon: iconImage,
             .applicationName: name,
-            .applicationVersion: version,
-            .version: "Build \(build)",
+            .applicationVersion: displayVersion,
+            .version: "\(L10n.t("Build", "Kompilacja")) \(build)",
             .credits: credits,
         ])
     }

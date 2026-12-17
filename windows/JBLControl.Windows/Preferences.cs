@@ -33,8 +33,11 @@ public sealed class Preferences : ObservableObject
     private bool allowExperimentalWrites;
     public bool AllowExperimentalWrites { get => allowExperimentalWrites; set => Set(ref allowExperimentalWrites, value); }
 
-    private bool keepAwake;
+    private bool keepAwake = true;
     public bool KeepAwake { get => keepAwake; set => Set(ref keepAwake, value); }
+
+    private string language = "en";
+    public string Language { get => language; set => Set(ref language, value); }
 
     // The remembered speaker. Addresses rotate, so name + model is what identifies it later.
     private string? savedSpeakerName;
@@ -92,7 +95,9 @@ public sealed class Preferences : ObservableObject
 public static class AppInfo
 {
     public const string Name = "JBLControl";
-    public const string Tagline = "JBL speaker control, right in your system tray.";
+    public const string Fork = "fork by jakub-antos";
+    public static string DisplayVersion => $"{Version} ({Fork})";
+    public static string Tagline => L10n.T("JBL speaker control, right in your system tray.", "Sterowanie głośnikiem JBL prosto z zasobnika systemowego.");
     public const string RepositoryUrl = "https://github.com/ffrafat/JBLControl";
     public const string IssuesUrl = "https://github.com/ffrafat/JBLControl/issues/new?template=device-report.yml";
 
@@ -176,16 +181,21 @@ public static class Notifier
     }
 
     public static void LowBattery(string speaker, int level) =>
-        Show("lowBattery", $"{speaker} battery low", $"{level}% left. Time to plug it in.");
+        Show("lowBattery", L10n.T($"{speaker} battery low", $"{speaker}: niski poziom baterii"),
+            L10n.T($"{level}% left. Time to plug it in.", $"Pozostało {level}%. Podłącz ładowarkę."));
 
     /// <summary>The Mac shows "Diagnostics copied" in the panel; from the tray menu there's no panel to show it in.</summary>
     public static void DiagnosticsCopied() =>
-        Show("diagnostics", "Diagnostics copied", "Paste it into a GitHub issue to help add or fix support for your speaker.",
-            AppInfo.IssuesUrl, "Report an Issue");
+        Show("diagnostics", L10n.T("Diagnostics copied", "Skopiowano diagnostykę"),
+            L10n.T("Paste it into a GitHub issue to help add or fix support for your speaker.",
+                   "Wklej raport do zgłoszenia na GitHubie, aby pomóc w obsłudze głośnika."),
+            AppInfo.IssuesUrl, L10n.T("Report an Issue", "Zgłoś problem"));
 
     public static void UpdateAvailable(string version, string url) =>
-        Show("update", $"{AppInfo.Name} {version} is available",
-            $"You have {AppInfo.Version}. Download the new version from GitHub.", url, "Download");
+        Show("update", L10n.T($"{AppInfo.Name} {version} is available", $"Dostępna jest wersja {AppInfo.Name} {version}"),
+            L10n.T($"You have {AppInfo.Version}. Download the new version from GitHub.",
+                   $"Masz wersję {AppInfo.Version}. Pobierz nową wersję z GitHuba."),
+            url, L10n.T("Download", "Pobierz"));
 
     private static void Show(string tag, string title, string body, string? url = null, string? button = null)
     {

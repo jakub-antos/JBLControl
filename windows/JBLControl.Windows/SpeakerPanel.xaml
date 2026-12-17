@@ -68,21 +68,12 @@
                             <TextBlock Text="Connected" FontSize="12" FontWeight="Medium" />
                         </StackPanel>
                     </Border>
-                    <!-- Battery (percentage inside the glyph) and, while Keep Awake is on, a cup that turns it off. -->
-                    <Border x:Name="BatteryPill" Style="{StaticResource PillStyle}" Padding="9,2">
+                    <!-- Battery (monochrome icon + percentage) and, while Keep Awake is on, a cup that turns it off. -->
+                    <Border x:Name="BatteryPill" Style="{StaticResource PillStyle}" Padding="9,4">
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <StackPanel x:Name="BatteryGlyph" Orientation="Horizontal" Spacing="1" VerticalAlignment="Center">
-                                <Grid Width="40" Height="19">
-                                    <Border CornerRadius="4" BorderThickness="1"
-                                            BorderBrush="{ThemeResource TextFillColorTertiaryBrush}" />
-                                    <Border x:Name="BatteryFill" CornerRadius="2.5" Margin="1.5" HorizontalAlignment="Left" />
-                                    <StackPanel Orientation="Horizontal" Spacing="1" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <FontIcon x:Name="BatteryBolt" Glyph="&#xE945;" FontSize="9" />
-                                        <TextBlock x:Name="BatteryText" FontSize="12.5" FontWeight="Bold" />
-                                    </StackPanel>
-                                </Grid>
-                                <Border Width="2" Height="6" CornerRadius="1" VerticalAlignment="Center"
-                                        Background="{ThemeResource TextFillColorTertiaryBrush}" />
+                            <StackPanel x:Name="BatteryBadge" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <FontIcon x:Name="BatteryIcon" Glyph="&#xEBAA;" FontSize="12" />
+                                <TextBlock x:Name="BatteryText" FontSize="12" FontWeight="Medium" />
                             </StackPanel>
                             <Button x:Name="KeepAwakeCup" Padding="0" MinWidth="0" MinHeight="0" Background="Transparent"
                                     BorderThickness="0" Click="KeepAwakeCup_Click" Visibility="Collapsed"
@@ -113,6 +104,38 @@
                 <TextBlock x:Name="VolumeText" Grid.Column="2" FontSize="12" FontWeight="Medium" VerticalAlignment="Center"
                            HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </Grid>
+        </Border>
+
+        <!-- BassBoostRow.swift: Off / Deep / Punchy and Bass Boost Light for models with BASS_BOOST_SUPPORT. -->
+        <Border x:Name="BassBoostRow" Style="{StaticResource PillStyle}" CornerRadius="16" Padding="12,8" Visibility="Collapsed">
+            <StackPanel Spacing="8">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <FontIcon Glyph="&#xE995;" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="Bass Boost" FontSize="12" FontWeight="Medium"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                    <StackPanel x:Name="BassBoostButtons" Grid.Column="1" Orientation="Horizontal" Spacing="4" />
+                </Grid>
+                <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Opacity="0.35" />
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <FontIcon x:Name="BassBoostLightIcon" Glyph="&#xEA80;" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock x:Name="BassBoostLightLabel" Text="Bass Boost Light" FontSize="12" FontWeight="Medium"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="BassBoostLightSwitch" Grid.Column="1" OnContent="" OffContent="" MinWidth="0"
+                                  VerticalAlignment="Center" Toggled="BassBoostLight_Toggled" />
+                </Grid>
+            </StackPanel>
         </Border>
 
         <!-- PresetPicker.swift: one toggle per preset, then Custom. Filled in from code. -->

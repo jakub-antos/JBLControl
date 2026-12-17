@@ -23,11 +23,13 @@ public sealed partial class SpeakerPanel : UserControl
     private SpeakerModel? presetsBuiltFor;
     private (SpeakerModel? Model, byte? Color)? artworkBuiltFor;
     private readonly List<(ToggleButton Button, EQPreset Preset)> presetButtons = new();
+    private readonly List<(ToggleButton Button, BassBoostMode Mode)> bassBoostButtons = new();
     private string chipsBuiltFor = "";
 
     private readonly SpeakerVolume volume = new();
     private DispatcherQueueTimer? volumeTimer;
     private bool settingVolumeSlider;
+    private bool settingLightSwitch;
     private DateTimeOffset lastVolumeDrag;
 
     public SpeakerPanel()
@@ -82,6 +84,10 @@ public sealed partial class SpeakerPanel : UserControl
         this.keepAwake = keepAwake;
         speaker.PropertyChanged += (_, _) => Render();
         keepAwake.PropertyChanged += (_, _) => Render();
+        Preferences.Shared.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Preferences.Language)) Render();
+        };
         Render();
     }
 
@@ -105,6 +111,7 @@ public sealed partial class SpeakerPanel : UserControl
         Header.Visibility = Vis(connected);
         if (connected) RenderHeader(model);
         RenderVolume();
+        RenderBassBoost(connected, model);
 
         bool hasEq = model?.HasEq ?? false;
         var presets = model?.PickerPresets ?? new List<EQPreset>();
@@ -129,7 +136,9 @@ public sealed partial class SpeakerPanel : UserControl
         }
 
         NoEqCard.Visibility = Vis(connected && !hasEq);
-        NoEqText.Text = model is null ? "This speaker isn't in the catalog yet." : "JBL's app has no EQ for this model.";
+        NoEqText.Text = model is null
+            ? L10n.T("This speaker isn't in the catalog yet.", "Tego głośnika nie ma jeszcze w katalogu.")
+            : L10n.T("JBL's app has no EQ for this model.", "Aplikacja JBL nie ma EQ dla tego modelu.");
 
         Rendered?.Invoke();
     }
@@ -151,7 +160,7 @@ public sealed partial class SpeakerPanel : UserControl
         if (!visible) return;
         float level = volume.IsMuted ? 0 : volume.Level;
         MuteIcon.Glyph = level == 0 ? "" : level < 0.34 ? "" : level < 0.67 ? "" : "";
-        ToolTipService.SetToolTip(MuteButton, volume.IsMuted ? "Unmute" : "Mute");
+        ToolTipService.SetToolTip(MuteButton, volume.IsMuted ? L10n.T("Unmute", "Wyłącz wyciszenie") : L10n.T("Mute", "Wycisz"));
         VolumeText.Text = $"{Math.Round(level * 100)}%";
         // Don't fight the slider while it's being dragged.
         if (DateTimeOffset.Now - lastVolumeDrag < TimeSpan.FromSeconds(1.5)) return;
@@ -184,14 +193,16 @@ public sealed partial class SpeakerPanel : UserControl
         SearchingIcon.Opacity = off ? 0.55 : 1;
         SearchingTitle.Text = speaker.Status switch
         {
-            SpeakerStatus.BluetoothOff => "Bluetooth is off",
+            SpeakerStatus.BluetoothOff => L10n.T("Bluetooth is off", "Bluetooth jest wyłączony"),
             // Without a recent sighting (it was pruned), the speaker is probably off: keep looking.
-            SpeakerStatus.Connecting when speaker.ConnectingName is { } n => $"Connecting to {n}…",
-            _ => "Looking for JBL speakers…",
+            SpeakerStatus.Connecting when speaker.ConnectingName is { } n => L10n.T($"Connecting to {n}…", $"Łączenie z {n}…"),
+            _ => L10n.T("Looking for JBL speakers…", "Szukanie głośników JBL…"),
         };
         SearchingDetail.Text = off
-            ? "Turn Bluetooth on to connect to your speaker."
-            : "Turn your speaker on nearby. If JBL Portable is open on your phone, close it — the speaker takes one control connection at a time.";
+            ? L10n.T("Turn Bluetooth on to connect to your speaker.", "Włącz Bluetooth, aby połączyć się z głośnikiem.")
+            : L10n.T("Turn your speaker on nearby. If JBL Portable is open on your phone, close it — the speaker takes one control connection at a time.",
+                     "Włącz głośnik w pobliżu. Jeśli aplikacja JBL Portable jest otwarta na telefonie, zamknij ją — głośnik obsługuje jedno połączenie sterujące naraz.");
+        BluetoothSettingsButton.Content = L10n.T("Open Bluetooth Settings", "Otwórz ustawienia Bluetooth");
         BluetoothSettingsButton.Visibility = Vis(off);
 
         var switchable = speaker.Switchable;
@@ -234,9 +245,9 @@ public sealed partial class SpeakerPanel : UserControl
 
     private void RenderHeader(SpeakerModel? model)
     {
-        TitleText.Text = speaker.Name ?? model?.Name ?? "JBL Speaker";
+        TitleText.Text = speaker.Name ?? model?.Name ?? L10n.T("JBL Speaker", "Głośnik JBL");
         SubtitleText.Text = model is null
-            ? (speaker.ProductId is { } pid ? $"Unknown model {pid:X4}" : "Looking for speakers…")
+            ? (speaker.ProductId is { } pid ? L10n.T($"Unknown model {pid:X4}", $"Nieznany model {pid:X4}") : L10n.T("Looking for speakers…", "Szukanie głośników…"))
             : speaker.ColorCode is { } code ? $"{model.ShortName} · {model.Color(code).Name}" : model.ShortName;
 
         // Only models that need a caveat get a badge.
@@ -246,18 +257,17 @@ public sealed partial class SpeakerPanel : UserControl
         int? level = speaker.Battery;
         bool awake = keepAwake.State != KeepAwakeState.Off;
         BatteryPill.Visibility = Vis(level is not null || awake);
-        BatteryGlyph.Visibility = Vis(level is not null);
+        BatteryBadge.Visibility = Vis(level is not null);
         if (level is { } l)
         {
             bool low = l <= Notifier.LowBatteryThreshold && !speaker.Charging;
-            BatteryFill.Width = Math.Max(2, (40 - 3) * Math.Clamp(l, 0, 100) / 100.0);
-            BatteryFill.Background = speaker.Charging ? new SolidColorBrush(Color.FromArgb(0xFF, 0x34, 0xC7, 0x59))
-                : low ? new SolidColorBrush(Color.FromArgb(0xFF, 0xFF, 0x3B, 0x30))
-                : new SolidColorBrush(Color.FromArgb(0x38, 0x80, 0x80, 0x80));
-            BatteryBolt.Visibility = Vis(speaker.Charging);
-            BatteryText.Text = l.ToString();
-            BatteryText.FontSize = l >= 100 ? 11 : 12.5;
-            ToolTipService.SetToolTip(BatteryGlyph, speaker.Charging ? $"Battery {l}%, charging" : $"Battery {l}%");
+            int step = Math.Clamp((l + 5) / 10, 0, 10);
+            BatteryIcon.Glyph = char.ConvertFromUtf32((speaker.Charging ? 0xEBAB : 0xEBA0) + step);
+            BatteryIcon.Foreground = low
+                ? new SolidColorBrush(Color.FromArgb(0xFF, 0xFF, 0x3B, 0x30))
+                : (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"];
+            BatteryText.Text = $"{l}%";
+            ToolTipService.SetToolTip(BatteryBadge, L10n.BatteryLabel(l, speaker.Charging));
         }
         KeepAwakeCup.Visibility = Vis(awake);
         if (awake)
@@ -267,9 +277,11 @@ public sealed partial class SpeakerPanel : UserControl
                 ? (Brush)Application.Current.Resources["JblAccentBrush"]
                 : (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
             ToolTipService.SetToolTip(KeepAwakeCup, active
-                ? "Keeping the speaker awake. Click to turn off."
-                : "Keep Awake is on, but this speaker isn't your PC's sound output, so it can't be kept awake. "
-                  + "Choose it in Settings → System → Sound. Click to turn off.");
+                ? L10n.T("Keeping the speaker awake. Click to turn off.", "Zapobieganie uśpieniu włączone. Kliknij, aby wyłączyć.")
+                : L10n.T("Keep Awake is on, but this speaker isn't your PC's sound output, so it can't be kept awake. "
+                         + "Choose it in Settings → System → Sound. Click to turn off.",
+                         "Tryb nie usypiaj jest włączony, ale ten głośnik nie jest wyjściem dźwięku komputera. "
+                         + "Wybierz go w Ustawieniach → System → Dźwięk. Kliknij, aby wyłączyć."));
         }
 
         if (artworkBuiltFor is not { } built || built.Model != model || built.Color != speaker.ColorCode)
@@ -278,6 +290,55 @@ public sealed partial class SpeakerPanel : UserControl
             SpeakerArtwork.Fill(Artwork, model, speaker.ColorCode, () =>
                 artworkBuiltFor is { } still && still.Model == model && still.Color == speaker.ColorCode);
         }
+    }
+
+    private void RenderBassBoost(bool connected, SpeakerModel? model)
+    {
+        bool show = connected && model?.HasBassBoost == true;
+        BassBoostRow.Visibility = Vis(show);
+        if (!show) return;
+        if (bassBoostButtons.Count == 0)
+        {
+            foreach (var mode in new[] { BassBoostMode.Off, BassBoostMode.Deep, BassBoostMode.Punchy })
+            {
+                var button = new ToggleButton
+                {
+                    Content = new TextBlock { Text = L10n.BassMode(mode.Label()), FontSize = 11.5 },
+                    CornerRadius = new CornerRadius(12),
+                    Padding = new Thickness(10, 4, 10, 4),
+                    MinWidth = 0,
+                    MinHeight = 0,
+                };
+                button.Click += (_, _) => speaker.SetBassBoost(mode);
+                BassBoostButtons.Children.Add(button);
+                bassBoostButtons.Add((button, mode));
+            }
+        }
+        foreach (var (button, mode) in bassBoostButtons)
+        {
+            if (button.Content is TextBlock tb) tb.Text = L10n.BassMode(mode.Label());
+            button.IsChecked = speaker.BassBoost == mode;
+            button.IsEnabled = speaker.CanWrite;
+        }
+        bool lightOn = speaker.BassBoostLight ?? true;
+        BassBoostLightLabel.Text = L10n.T("Bass Boost Light", "Podświetlenie LED");
+        BassBoostLightIcon.Opacity = lightOn ? 1.0 : 0.5;
+        settingLightSwitch = true;
+        try
+        {
+            BassBoostLightSwitch.IsOn = lightOn;
+            BassBoostLightSwitch.IsEnabled = speaker.CanWrite && speaker.BassBoostLight is not null;
+        }
+        finally
+        {
+            settingLightSwitch = false;
+        }
+    }
+
+    private void BassBoostLight_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (settingLightSwitch || speaker is null) return;
+        speaker.SetBassBoostLight(BassBoostLightSwitch.IsOn);
     }
 
     private void RenderPresets(SpeakerModel model, List<EQPreset> presets, bool enabled)

@@ -12,6 +12,7 @@ final class SpeakerVolume {
     /// 0...1
     private(set) var level: Float = 0
     private(set) var isMuted = false
+    var isEffectivelyMuted: Bool { device != nil && (isMuted || level == 0) }
 
     /// While the slider is being dragged, refreshing would fight it.
     @ObservationIgnored var isEditing = false

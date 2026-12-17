@@ -163,7 +163,7 @@ public static class Diagnostics
     public static string Build(SpeakerManager speaker)
     {
         var inv = CultureInfo.InvariantCulture;
-        var lines = new List<string> { "## JBLControl diagnostics", "", $"- App: {AppInfo.Version} (Windows)", $"- Windows: {RuntimeInformation.OSDescription}" };
+        var lines = new List<string> { "## JBLControl diagnostics", "", $"- App: {AppInfo.DisplayVersion} (Windows)", $"- Windows: {RuntimeInformation.OSDescription}" };
 
         if (speaker.Model is { } model)
         {
@@ -176,6 +176,8 @@ public static class Diagnostics
         lines.Add($"- Status: {Camel(speaker.Status.ToString())}");
         if (speaker.Firmware is { } firmware) lines.Add($"- Firmware: {firmware}");
         if (speaker.Battery is { } battery) lines.Add($"- Battery: {battery}%{(speaker.Charging ? " (charging)" : "")}");
+        if (speaker.BassBoost is { } bassBoost) lines.Add($"- Bass Boost: {bassBoost.Label()}");
+        if (speaker.BassBoostLight is { } light) lines.Add($"- Bass Boost Light: {(light ? "ON" : "OFF")}");
         if (speaker.Eq is { } eq)
             lines.Add($"- EQ: active `{eq.ActiveCategory:X2}`, custom [{string.Join(", ", speaker.CustomGains.Select(g => g.ToString("0.0###", inv)))}]");
 
@@ -187,7 +189,18 @@ public static class Diagnostics
         }
         lines.AddRange(new[] { "```", "", "### GATT", "```" });
         lines.AddRange(speaker.GattSummary);
-        lines.AddRange(new[] { "```", "", "### Traffic (most recent last)", "```" });
+        lines.Add("```");
+        if (speaker.P4Features.Count > 0)
+        {
+            lines.AddRange(new[] { "", "### Protocol 4 features", "```" });
+            foreach (var (feature, value) in speaker.P4Features.OrderBy(kv => kv.Key))
+            {
+                string text = feature is 0x0008 or 0x0009 or 0x000A ? "[redacted]" : SpeakerManager.Hex(value);
+                lines.Add($"{feature:X4}: {text}");
+            }
+            lines.Add("```");
+        }
+        lines.AddRange(new[] { "", "### Traffic (most recent last)", "```" });
 
         var start = speaker.Traffic.Count > 0 ? speaker.Traffic[0].Date : DateTimeOffset.Now;
         foreach (var entry in speaker.Traffic.TakeLast(80))

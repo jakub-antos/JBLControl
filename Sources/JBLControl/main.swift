@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 
 // A plain AppKit app: the menu bar item, panel (SwiftUI in a popover) and main window are all
 // AppKit-managed. Using SwiftUI's App lifecycle instead would require a placeholder scene, which
@@ -15,6 +16,7 @@ MainActor.assumeIsolated {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let speaker: SpeakerManager
+    private let volume = SpeakerVolume()
     private var keepAwake: KeepAwake?
     private var statusBar: StatusBarController?
     private var mainWindow: MainWindowController?
@@ -28,13 +30,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let keepAwake = KeepAwake(speaker: speaker)
         self.keepAwake = keepAwake
-        let mainWindow = MainWindowController(speaker: speaker, keepAwake: keepAwake)
+        let mainWindow = MainWindowController(speaker: speaker, keepAwake: keepAwake, volume: volume)
         self.mainWindow = mainWindow
         SnapshotMode.runIfRequested(speaker, keepAwake: keepAwake)
-        statusBar = StatusBarController(speaker: speaker, keepAwake: keepAwake, mainWindow: mainWindow)
+        statusBar = StatusBarController(speaker: speaker, keepAwake: keepAwake, volume: volume, mainWindow: mainWindow)
         NSApp.mainMenu = MainMenu.make { mainWindow.show($0) }
-        // Started at login: straight to the menu bar, like the Windows app's --background.
-        if !launchedAsLoginItem, !SnapshotMode.isRequested { mainWindow.show() }
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in
+                NSApp.mainMenu = MainMenu.make { mainWindow.show($0) }
+            }
+        }
+        // Started at login: straight to the menu bar without opening the window.
+        if !launchedInBackground, !SnapshotMode.isRequested { mainWindow.show() }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(5))
             UpdateChecker.shared.checkAutomaticallyIfDue()
@@ -47,8 +54,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    /// Whether the system opened the app as a login item (Launch at login), from the launch's "open app" event.
-    private var launchedAsLoginItem: Bool {
+    /// SMAppService login items don't always carry `keyAELaunchedAsLogInItem`, so skip opening the
+    /// window on startup whenever Launch at login is enabled as well.
+    private var launchedInBackground: Bool {
+        if SMAppService.mainApp.status == .enabled { return true }
         guard let event = NSAppleEventManager.shared().currentAppleEvent, event.eventID == kAEOpenApplication else { return false }
         return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }

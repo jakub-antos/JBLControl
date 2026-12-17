@@ -66,7 +66,18 @@ public class ProtocolTests
     public void ManufacturerDataYieldsProductId()
     {
         Assert.Equal((ushort)0x2107, Jbl.ProductId(Bytes("57 00 07 21 01 28 ED 4D 20 31 29 00")));
+        Assert.Equal((ushort)0x214E, Jbl.ProductId(Bytes("CB 0E 4E 21 00 01")));
         Assert.Null(Jbl.ProductId(Bytes("4C 00 07 21")));
+    }
+
+    [Fact]
+    public void ServiceDataAndUuidsYieldProductId()
+    {
+        Assert.Equal((ushort)0x214E, Jbl.ProductIdFromServiceData(new Dictionary<string, byte[]> { ["FDDF"] = Bytes("4E 21 00 00") }));
+        Assert.Equal((ushort)0x20E3, Jbl.ProductIdFromServiceData(new Dictionary<string, byte[]> { ["0000DFFD-0000-1000-8000-00805F9B34FB"] = Bytes("00 E3 20 00") }));
+        Assert.Equal((ushort)0x214E, Jbl.ProductIdFromServiceUuids(new[] { "65786365-6C70-6F69-6E74-2E04FF4E2101" }));
+        Assert.True(Jbl.IsHarmanServiceUuid("65786365-6C70-6F69-6E74-2E636F6D0000"));
+        Assert.True(Jbl.IsHarmanServiceUuid("0ECB"));
     }
 
     [Fact]

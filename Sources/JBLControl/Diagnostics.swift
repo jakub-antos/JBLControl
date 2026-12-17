@@ -12,10 +12,8 @@ enum Diagnostics {
     }
 
     static func build(_ speaker: SpeakerManager) -> String {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "dev"
         let os = ProcessInfo.processInfo.operatingSystemVersionString
-        var lines = ["## JBLControl diagnostics", "", "- App: \(version)", "- macOS: \(os)"]
+        var lines = ["## JBLControl diagnostics", "", "- App: \(AppInfo.displayVersion)", "- macOS: \(os)"]
 
         if let model = speaker.model {
             lines.append("- Model: \(model.name) (PID `\(String(format: "%04X", model.productID))`), "
@@ -26,6 +24,8 @@ enum Diagnostics {
         lines.append("- Status: \(speaker.status)")
         if let firmware = speaker.firmware { lines.append("- Firmware: \(firmware)") }
         if let battery = speaker.battery { lines.append("- Battery: \(battery)%\(speaker.isCharging ? " (charging)" : "")") }
+        if let bassBoost = speaker.bassBoost { lines.append("- Bass Boost: \(bassBoost.name)") }
+        if let light = speaker.bassBoostLight { lines.append("- Bass Boost Light: \(light ? "ON" : "OFF")") }
         if let eq = speaker.eq {
             lines.append("- EQ: active `\(String(format: "%02X", eq.activeCategory))`, custom \(speaker.customGains)")
         }
@@ -35,7 +35,22 @@ enum Diagnostics {
             lines.append("\(s.model?.name ?? "unknown") pid=\(s.productID.map { String(format: "%04X", $0) } ?? "?") "
                 + s.advertisement.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))
         }
-        lines += ["```", "", "### GATT", "```"] + speaker.gattSummary + ["```", "", "### Traffic (most recent last)", "```"]
+        lines += ["```", "", "### Connected peripherals (JBL service)", "```"]
+        lines += speaker.connectedWithService
+        lines += ["```", "", "### Other nearby BLE advertisements", "```"]
+        for (_, item) in speaker.otherAdvertisements.sorted(by: { $0.value.rssi > $1.value.rssi }) {
+            lines.append(item.summary.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))
+        }
+        lines += ["```", "", "### GATT", "```"] + speaker.gattSummary + ["```"]
+        if !speaker.p4Features.isEmpty {
+            lines += ["", "### Protocol 4 features", "```"]
+            for (feature, value) in speaker.p4Features.sorted(by: { $0.key < $1.key }) {
+                let text = [0x0008, 0x0009, 0x000A].contains(feature) ? "[redacted]" : Data(value).hex
+                lines.append("\(String(format: "%04X", feature)): \(text)")
+            }
+            lines.append("```")
+        }
+        lines += ["", "### Traffic (most recent last)", "```"]
 
         let start = speaker.traffic.first?.date ?? .now
         for entry in speaker.traffic.suffix(80) {

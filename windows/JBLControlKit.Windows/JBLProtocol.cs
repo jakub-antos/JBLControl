@@ -14,18 +14,73 @@ public static class Jbl
     public const string NotifyUuid = "65786365-6C70-6F69-6E74-2E636F6D0001";
     /// <summary>App → speaker commands.</summary>
     public const string WriteUuid = "65786365-6C70-6F69-6E74-2E636F6D0002";
-    /// <summary>Bluetooth SIG company identifier used in JBL manufacturer advertising data.</summary>
+    /// <summary>Bluetooth SIG company identifiers used in JBL/Harman manufacturer advertising data.</summary>
     public const ushort HarmanCompanyId = 0x0057;
+    public static readonly HashSet<ushort> HarmanCompanyIds = new() { 0x0057, 0x0ECB };
     /// <summary>Advertised service-data keys that identify JBL Portable speakers.</summary>
-    public static readonly HashSet<string> AdvertisedServiceIds = new(StringComparer.OrdinalIgnoreCase) { "FDDF", "FC69", "DFFD" };
+    public static readonly HashSet<string> AdvertisedServiceIds = new(StringComparer.OrdinalIgnoreCase) { "FDDF", "FC69", "DFFD", "0ECB" };
 
-    /// <summary>Product ID from manufacturer data: `57 00 | PID little-endian | …`.</summary>
+    /// <summary>Normalizes a 16-bit or Bluetooth Base 128-bit UUID string to 4 uppercase hex digits when applicable.</summary>
+    public static string? ShortServiceId(string uuid)
+    {
+        string compact = uuid.ToUpperInvariant().Replace("-", "");
+        if (compact.Length == 4) return compact;
+        if (compact.Length == 32 && compact.StartsWith("0000", StringComparison.Ordinal)
+            && compact.EndsWith("00001000800000805F9B34FB", StringComparison.Ordinal))
+            return compact.Substring(4, 4);
+        return null;
+    }
+
+    public static bool IsHarmanManufacturerData(byte[] manufacturerData)
+    {
+        if (manufacturerData.Length < 2) return false;
+        ushort company = (ushort)(manufacturerData[0] | (manufacturerData[1] << 8));
+        return HarmanCompanyIds.Contains(company);
+    }
+
+    public static bool IsHarmanServiceUuid(string uuid)
+    {
+        string compact = uuid.ToLowerInvariant().Replace("-", "");
+        if (compact.StartsWith("657863656c706f696e74", StringComparison.Ordinal)) return true;
+        return ShortServiceId(uuid) is { } s && AdvertisedServiceIds.Contains(s);
+    }
+
+    /// <summary>Product ID from manufacturer data: `57 00 | PID little-endian | …` (or `CB 0E`, or offset +2 for TWS).</summary>
     public static ushort? ProductId(byte[] manufacturerData)
     {
-        if (manufacturerData.Length < 4) return null;
-        ushort company = (ushort)(manufacturerData[0] | (manufacturerData[1] << 8));
-        if (company != HarmanCompanyId) return null;
-        return (ushort)(manufacturerData[2] | (manufacturerData[3] << 8));
+        if (manufacturerData.Length < 4 || !IsHarmanManufacturerData(manufacturerData)) return null;
+        ushort primary = (ushort)(manufacturerData[2] | (manufacturerData[3] << 8));
+        if (Catalog.Model(primary) is not null || manufacturerData.Length < 6) return primary;
+        ushort tws = (ushort)(manufacturerData[4] | (manufacturerData[5] << 8));
+        return Catalog.Model(tws) is not null ? tws : primary;
+    }
+
+    /// <summary>Product ID from advertised service data (`FDDF`, `FC69`, `0ECB` at offset 0; `DFFD` at offset 1).</summary>
+    public static ushort? ProductIdFromServiceData(IReadOnlyDictionary<string, byte[]> serviceData)
+    {
+        foreach (var (uuid, data) in serviceData)
+        {
+            if (ShortServiceId(uuid) is not { } s || !AdvertisedServiceIds.Contains(s)) continue;
+            int offset = string.Equals(s, "DFFD", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+            if (data.Length < offset + 2) continue;
+            ushort pid = (ushort)(data[offset] | (data[offset + 1] << 8));
+            if (Catalog.Model(pid) is not null) return pid;
+        }
+        return null;
+    }
+
+    /// <summary>Product ID encoded in derived vendor service UUIDs (`65786365-6C70-6F69-6E74-2E04FF&lt;PID_LE&gt;&lt;MID&gt;`).</summary>
+    public static ushort? ProductIdFromServiceUuids(IEnumerable<string> uuids)
+    {
+        foreach (var uuid in uuids)
+        {
+            string compact = uuid.ToLowerInvariant().Replace("-", "");
+            if (compact.Length != 32 || !compact.StartsWith("657863656c706f696e742e04ff", StringComparison.Ordinal)) continue;
+            if (!ushort.TryParse(compact.Substring(26, 4), System.Globalization.NumberStyles.HexNumber, null, out ushort raw)) continue;
+            ushort pid = (ushort)((raw >> 8) | (raw << 8));
+            if (Catalog.Model(pid) is not null) return pid;
+        }
+        return null;
     }
 }
 

@@ -56,7 +56,16 @@ let flip7 = Catalog.model(0x2107)!
 
 @Test func manufacturerDataYieldsProductID() {
     #expect(JBL.productID(fromManufacturerData: bytes("57 00 07 21 01 28 ED 4D 20 31 29 00")) == 0x2107)
+    #expect(JBL.productID(fromManufacturerData: bytes("CB 0E 4E 21 00 01")) == 0x214E)
     #expect(JBL.productID(fromManufacturerData: bytes("4C 00 07 21")) == nil)
+}
+
+@Test func serviceDataAndUUIDsYieldProductID() {
+    #expect(JBL.productID(fromServiceData: ["FDDF": bytes("4E 21 00 00")]) == 0x214E)
+    #expect(JBL.productID(fromServiceData: ["0000DFFD-0000-1000-8000-00805F9B34FB": bytes("00 E3 20 00")]) == 0x20E3)
+    #expect(JBL.productID(fromServiceUUIDs: ["65786365-6C70-6F69-6E74-2E04FF4E2101"]) == 0x214E)
+    #expect(JBL.isHarmanServiceUUID("65786365-6C70-6F69-6E74-2E636F6D0000"))
+    #expect(JBL.isHarmanServiceUUID("0ECB"))
 }
 
 @Test func responseOfFlatCurveIsZeroAndBoostShows() throws {

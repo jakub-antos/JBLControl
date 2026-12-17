@@ -1,42 +1,142 @@
 import AppKit
+import SwiftUI
 
-/// The status-item image: the speaker symbol (orange while Keep Awake is on), plus — when the
-/// battery is shown — a macOS-style battery with the percentage printed inside, filled to the level:
-/// green with a bolt while charging, red when low.
+enum MenuBarIconStyle: String, CaseIterable, Identifiable {
+    case speaker, boombox
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .boombox: L10n.t("JBL Boombox (Default)", "JBL Boombox (Domyślna)")
+        case .speaker: L10n.t("Speaker (SF Symbol)", "Głośnik (SF Symbol)")
+        }
+    }
+}
+
+enum MenuBarIconColor: String, CaseIterable, Identifiable {
+    case system, white, orange, green, blue, cyan, purple, yellow, pink, red, custom
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .system: L10n.t("System (Auto)", "Systemowy (Auto)")
+        case .white: L10n.t("White", "Biały")
+        case .orange: L10n.t("Orange", "Pomarańczowy")
+        case .green: L10n.t("Green", "Zielony")
+        case .blue: L10n.t("Blue", "Niebieski")
+        case .cyan: L10n.t("Cyan", "Turkusowy")
+        case .purple: L10n.t("Purple", "Fioletowy")
+        case .yellow: L10n.t("Yellow", "Żółty")
+        case .pink: L10n.t("Pink", "Różowy")
+        case .red: L10n.t("Red", "Czerwony")
+        case .custom: L10n.t("Custom…", "Własny…")
+        }
+    }
+
+    func nsColor(customHex: String) -> NSColor? {
+        switch self {
+        case .system: nil
+        case .white: .white
+        case .orange: .systemOrange
+        case .green: .systemGreen
+        case .blue: .systemBlue
+        case .cyan: .systemCyan
+        case .purple: .systemPurple
+        case .yellow: .systemYellow
+        case .pink: .systemPink
+        case .red: .systemRed
+        case .custom: NSColor(hexString: customHex) ?? .white
+        }
+    }
+}
+
+extension NSColor {
+    convenience init?(hexString: String) {
+        let cleaned = hexString.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        guard cleaned.count == 6, let rgb = UInt64(cleaned, radix: 16) else { return nil }
+        self.init(
+            srgbRed: CGFloat((rgb >> 16) & 0xFF) / 255,
+            green: CGFloat((rgb >> 8) & 0xFF) / 255,
+            blue: CGFloat(rgb & 0xFF) / 255,
+            alpha: 1
+        )
+    }
+
+    var hexString: String {
+        let c = usingColorSpace(.sRGB) ?? self
+        return String(format: "#%02X%02X%02X",
+                      Int((c.redComponent * 255).rounded()),
+                      Int((c.greenComponent * 255).rounded()),
+                      Int((c.blueComponent * 255).rounded()))
+    }
+}
+
+extension Color {
+    init(hexString: String) {
+        self.init(nsColor: NSColor(hexString: hexString) ?? .white)
+    }
+
+    var hexString: String {
+        NSColor(self).hexString
+    }
+}
+
+/// The status-item image: the speaker (or muted speaker) symbol in the configured color, plus an
+/// optional charging bolt when battery percentage is shown in the menu bar.
 enum MenuBarIcon {
-    static func image(connected: Bool, battery: Int?, charging: Bool, keepingAwake: Bool = false) -> NSImage {
-        let symbol = NSImage(systemSymbolName: connected ? "hifispeaker.fill" : "hifispeaker",
-                             accessibilityDescription: "JBLControl")!
-            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))!
+    private static func boomboxSymbol() -> NSImage? {
+        guard let image = Bundle.main.image(forResource: "MenuBarBoombox") else { return nil }
+        image.size = NSSize(width: 28, height: 17)
+        image.isTemplate = true
+        return image
+    }
 
-        let awakeSymbol = NSImage(systemSymbolName: "hifispeaker", accessibilityDescription: "Keeping speaker awake")!
-            .withSymbolConfiguration(.init(pointSize: 13, weight: .bold))!
+    static func image(connected: Bool, battery: Int?, charging: Bool,
+                      keepingAwake: Bool = false, muted: Bool = false,
+                      style: MenuBarIconStyle = .boombox,
+                      normalColor: NSColor? = nil, awakeColor: NSColor? = .systemOrange) -> NSImage {
+        let symbol: NSImage
+        if muted && connected {
+            let weight: NSFont.Weight = keepingAwake ? .bold : .regular
+            symbol = NSImage(systemSymbolName: "speaker.slash.fill", accessibilityDescription: "JBLControl")!
+                .withSymbolConfiguration(.init(pointSize: 13, weight: weight))!
+        } else if style == .boombox, let custom = boomboxSymbol() {
+            symbol = custom
+        } else {
+            let symbolName = keepingAwake ? "hifispeaker" : (connected ? "hifispeaker.fill" : "hifispeaker")
+            let weight: NSFont.Weight = keepingAwake ? .bold : .regular
+            symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: "JBLControl")!
+                .withSymbolConfiguration(.init(pointSize: 13, weight: weight))!
+        }
 
-        // Plain case: a template image, tinted by the menu bar like every other icon.
-        guard battery != nil || keepingAwake else { return symbol }
+        let showBolt = battery != nil && charging
+        let chosenColor = keepingAwake ? awakeColor : normalColor
 
-        let batterySize = NSSize(width: 28, height: 13)
-        let gap: CGFloat = 4
-        let speakerWidth = max(symbol.size.width, awakeSymbol.size.width)
-        let width = speakerWidth + (battery != nil ? gap + batterySize.width + 2 : 0)
-        let size = NSSize(width: width, height: max(symbol.size.height, batterySize.height))
+        guard showBolt || chosenColor != nil else { return symbol }
 
-        // Drawn lazily, so `labelColor` resolves to the menu bar's light or dark appearance.
+        let bolt = showBolt ? NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold)) : nil
+        let gap: CGFloat = 2
+        let width = symbol.size.width + (bolt.map { gap + $0.size.width } ?? 0)
+        let height = max(symbol.size.height, bolt?.size.height ?? 0)
+        let size = NSSize(width: width, height: height)
+
         let image = NSImage(size: size, flipped: false) { _ in
-            // Keep Awake: a bold outline speaker in orange; its thick strokes stay readable
-            // where the filled symbol's thin cut-outs disappear.
-            let speaker = keepingAwake ? tinted(awakeSymbol, .systemOrange) : tinted(symbol, .labelColor)
+            let speaker = chosenColor.map { tinted(symbol, $0) } ?? symbol
             speaker.draw(in: NSRect(x: 0, y: (size.height - speaker.size.height) / 2,
                                     width: speaker.size.width, height: speaker.size.height))
-            if let battery {
-                drawBattery(in: NSRect(x: speakerWidth + gap, y: (size.height - batterySize.height) / 2,
-                                       width: batterySize.width, height: batterySize.height),
-                            level: battery, charging: charging)
+            if let bolt {
+                let b = chosenColor != nil ? tinted(bolt, .labelColor) : bolt
+                b.draw(in: NSRect(x: symbol.size.width + gap, y: (size.height - b.size.height) / 2,
+                                  width: b.size.width, height: b.size.height))
             }
             return true
         }
-        image.isTemplate = false
+        image.isTemplate = chosenColor == nil
         var description = keepingAwake ? "Keeping speaker awake" : "JBLControl"
+        if muted && connected { description += ", muted" }
         if let battery { description += ", battery \(battery)%\(charging ? ", charging" : "")" }
         image.accessibilityDescription = description
         return image
@@ -50,41 +150,5 @@ enum MenuBarIcon {
             rect.fill(using: .sourceAtop)
             return true
         }
-    }
-
-    private static func drawBattery(in rect: NSRect, level: Int, charging: Bool) {
-        let nub: CGFloat = 1.5
-        let body = NSRect(x: rect.minX, y: rect.minY, width: rect.width - nub - 1, height: rect.height)
-
-        NSColor.labelColor.withAlphaComponent(0.4).setStroke()
-        let outline = NSBezierPath(roundedRect: body.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5)
-        outline.lineWidth = 1
-        outline.stroke()
-        NSColor.labelColor.withAlphaComponent(0.4).setFill()
-        NSBezierPath(roundedRect: NSRect(x: body.maxX + 1, y: body.midY - 2.5, width: nub, height: 5),
-                     xRadius: 0.75, yRadius: 0.75).fill()
-
-        let inner = body.insetBy(dx: 1.5, dy: 1.5)
-        let fill: NSColor = charging ? .systemGreen
-            : level <= Notifier.lowBatteryThreshold ? .systemRed
-            : .labelColor.withAlphaComponent(0.28)
-        fill.setFill()
-        let width = max(1.5, inner.width * CGFloat(min(max(level, 0), 100)) / 100)
-        NSBezierPath(roundedRect: NSRect(x: inner.minX, y: inner.minY, width: width, height: inner.height),
-                     xRadius: 2, yRadius: 2).fill()
-
-        // The percentage inside, with a small bolt before it while charging.
-        let font = NSFont.systemFont(ofSize: level >= 100 ? 7.5 : 8.5, weight: .bold)
-        let text = NSMutableAttributedString()
-        if charging, let bolt = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 6.5, weight: .black)) {
-            let attachment = NSTextAttachment()
-            attachment.image = bolt.withSymbolConfiguration(.init(paletteColors: [.labelColor])) ?? bolt
-            attachment.bounds = NSRect(x: 0, y: -0.5, width: bolt.size.width, height: bolt.size.height)
-            text.append(NSAttributedString(attachment: attachment))
-        }
-        text.append(NSAttributedString(string: "\(level)", attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
-        let textSize = text.size()
-        text.draw(at: CGPoint(x: body.midX - textSize.width / 2, y: body.midY - textSize.height / 2))
     }
 }

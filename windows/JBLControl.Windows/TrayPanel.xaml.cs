@@ -1,5 +1,6 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Windows.Foundation;
 using Windows.Graphics;
 
@@ -45,10 +46,19 @@ public sealed partial class TrayPanel : Window
         AppWindow.Move(new PointInt32(-32000, -32000));
 
         Speaker.Attach(speaker, keepAwake);
+        Preferences.Shared.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Preferences.Language)) Speaker.Render();
+        };
         Speaker.Rendered += () =>
         {
             FirmwarePanel.Visibility = speaker.Firmware is null ? Visibility.Collapsed : Visibility.Visible;
             FirmwareText.Text = $"Firmware {speaker.Firmware}";
+            if (OpenButton.Content is StackPanel sp && sp.Children.FirstOrDefault() is TextBlock tb)
+                tb.Text = L10n.T("Open JBLControl", "Otwórz JBLControl");
+            ToolTipService.SetToolTip(OpenButton, L10n.T(
+                "Open the JBLControl window for all speakers, settings and more",
+                "Otwórz okno JBLControl z listą głośników, ustawieniami i dodatkami"));
             ResizeToContent();
         };
 

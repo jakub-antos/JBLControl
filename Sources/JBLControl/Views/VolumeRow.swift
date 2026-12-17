@@ -3,6 +3,7 @@ import SwiftUI
 /// Volume slider and mute button for the speaker, while it's one of this Mac's sound outputs.
 /// `SpeakerControls` keeps `volume` current and only shows this when there's a device.
 struct VolumeRow: View {
+    @AppStorage(Pref.language) private var language = AppLanguage.english.rawValue
     let volume: SpeakerVolume
 
     var body: some View {
@@ -18,13 +19,13 @@ struct VolumeRow: View {
             }
             .buttonStyle(.plain)
             .focusEffectDisabled()
-            .help(volume.isMuted ? "Unmute" : "Mute")
+            .help(volume.isMuted ? L10n.t("Unmute", "Wyłącz wyciszenie") : L10n.t("Mute", "Wycisz"))
 
             Slider(value: Binding(get: { Double(volume.isMuted ? 0 : volume.level) },
                                   set: { volume.setLevel(Float($0)) }),
                    in: 0...1) { volume.isEditing = $0 }
                 .controlSize(.small)
-                .accessibilityLabel("Volume")
+                .accessibilityLabel(L10n.t("Volume", "Głośność"))
 
             Text("\(Int(((volume.isMuted ? 0 : volume.level) * 100).rounded()))%")
                 .font(.caption.weight(.medium))

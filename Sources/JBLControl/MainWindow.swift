@@ -11,13 +11,15 @@ final class MainWindowController: NSObject, NSWindowDelegate {
 
     private let speaker: SpeakerManager
     private let keepAwake: KeepAwake
+    private let volume: SpeakerVolume
     private let navigation = MainNavigation()
     private var window: NSWindow?
     private var shown = false
 
-    init(speaker: SpeakerManager, keepAwake: KeepAwake) {
+    init(speaker: SpeakerManager, keepAwake: KeepAwake, volume: SpeakerVolume) {
         self.speaker = speaker
         self.keepAwake = keepAwake
+        self.volume = volume
         super.init()
     }
 
@@ -37,7 +39,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
 
     private func makeWindow() -> NSWindow {
         let host = NSHostingController(rootView: MainWindowView()
-            .environment(speaker).environment(keepAwake).environment(navigation))
+            .environment(speaker).environment(keepAwake).environment(volume).environment(navigation))
         // The sidebar toggle and page title go into the window's toolbar.
         host.sceneBridgingOptions = [.toolbars, .title]
         let window = NSWindow(contentViewController: host)
@@ -76,28 +78,28 @@ enum MainMenu {
         let main = NSMenu()
 
         let app = NSMenu(title: AppInfo.name)
-        app.addItem(item("About \(AppInfo.name)") { AppInfo.showAboutPanel() })
+        app.addItem(item(L10n.t("About \(AppInfo.name)", "O programie \(AppInfo.name)")) { AppInfo.showAboutPanel() })
         app.addItem(.separator())
-        app.addItem(item("Settings…", key: ",") { open(.settings) })
+        app.addItem(item(L10n.t("Settings…", "Ustawienia…"), key: ",") { open(.settings) })
         app.addItem(.separator())
-        app.addItem(withTitle: "Hide \(AppInfo.name)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: L10n.t("Hide \(AppInfo.name)", "Ukryj \(AppInfo.name)"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: L10n.t("Hide Others", "Ukryj pozostałe"), action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
             .keyEquivalentModifierMask = [.command, .option]
-        app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        app.addItem(withTitle: L10n.t("Show All", "Pokaż wszystko"), action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: "Quit \(AppInfo.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: L10n.t("Quit \(AppInfo.name)", "Zakończ \(AppInfo.name)"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         add(app, to: main)
 
         // Copy and Select All work on the speaker details, which are selectable text.
-        let edit = NSMenu(title: "Edit")
-        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let edit = NSMenu(title: L10n.t("Edit", "Edycja"))
+        edit.addItem(withTitle: L10n.t("Copy", "Kopiuj"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: L10n.t("Select All", "Zaznacz wszystko"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         add(edit, to: main)
 
-        let window = NSMenu(title: "Window")
-        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
-        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let window = NSMenu(title: L10n.t("Window", "Okno"))
+        window.addItem(withTitle: L10n.t("Minimize", "Minimalizuj"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: L10n.t("Zoom", "Powiększ"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        window.addItem(withTitle: L10n.t("Close", "Zamknij"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         add(window, to: main)
         NSApp.windowsMenu = window
 

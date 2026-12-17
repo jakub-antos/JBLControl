@@ -165,18 +165,18 @@ public sealed class TrayIcon : IDisposable
         var menu = Native.CreatePopupMenu();
         void Item(MenuCommand command, string text, uint flags = 0) => Native.AppendMenuW(menu, Native.MF_STRING | flags, (nint)command, text);
         void Separator() => Native.AppendMenuW(menu, Native.MF_SEPARATOR, 0, null);
-        Item(MenuCommand.Open, "Open JBLControl");
+        Item(MenuCommand.Open, L10n.T("Open JBLControl", "Otwórz JBLControl"));
         Native.SetMenuDefaultItem(menu, (uint)MenuCommand.Open, 0); // bold, like a double-click target
         Separator();
-        Item(MenuCommand.KeepAwake, "Keep Speaker Awake", KeepAwakeChecked ? Native.MF_CHECKED : 0);
+        Item(MenuCommand.KeepAwake, L10n.T("Keep Speaker Awake", "Nie usypiaj głośnika"), KeepAwakeChecked ? Native.MF_CHECKED : 0);
         Separator();
-        Item(MenuCommand.Settings, "Settings…");
+        Item(MenuCommand.Settings, L10n.T("Settings…", "Ustawienia…"));
         Separator();
-        Item(MenuCommand.CopyDiagnostics, "Copy Diagnostics");
-        Item(MenuCommand.ReportIssue, "Report an Issue…");
+        Item(MenuCommand.CopyDiagnostics, L10n.T("Copy Diagnostics", "Kopiuj diagnostykę"));
+        Item(MenuCommand.ReportIssue, L10n.T("Report an Issue…", "Zgłoś problem…"));
         Separator();
-        Item(MenuCommand.About, "About JBLControl");
-        Item(MenuCommand.Quit, "Quit JBLControl");
+        Item(MenuCommand.About, L10n.T("About JBLControl", "O programie JBLControl"));
+        Item(MenuCommand.Quit, L10n.T("Quit JBLControl", "Zakończ JBLControl"));
         Native.GetCursorPos(out var p);
         // Without this the menu doesn't close when clicking elsewhere (documented TrackPopupMenu quirk).
         Native.SetForegroundWindow(hwnd);
